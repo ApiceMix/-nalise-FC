@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="pt-BR"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Análise FC</title>
+<style>
+:root{--bg:#0b1220;--card:#141d30;--tx:#e8eefc;--mut:#8fa0c4;--ac:#3b82f6;--g:#22c55e;--y:#f59e0b;--r:#ef4444;--bd:#243050}
+@media(prefers-color-scheme:light){:root{--bg:#f2f5fb;--card:#fff;--tx:#12203d;--mut:#5b6b8c;--bd:#dbe3f3}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);font:15px system-ui,sans-serif;padding:env(safe-area-inset-top) 0 calc(70px + env(safe-area-inset-bottom))}
+header{padding:14px;position:sticky;top:0;background:var(--bg);z-index:5}
+h1{font-size:18px;margin:0 0 8px}h3{margin:14px 0 6px;font-size:15px}
+input,select,button,textarea{font:inherit;color:var(--tx);background:var(--card);border:1px solid var(--bd);border-radius:10px;padding:10px;width:100%}
+button{background:var(--ac);border:0;color:#fff;font-weight:600;cursor:pointer}button.s{background:var(--card);color:var(--tx);border:1px solid var(--bd)}
+button.sm{width:auto;padding:6px 10px;font-size:13px}
+main{padding:0 14px}.card{background:var(--card);border:1px solid var(--bd);border-radius:14px;padding:12px;margin:10px 0}
+.row{display:flex;gap:8px;align-items:center}.row>*{flex:1}.mut{color:var(--mut);font-size:13px}
+nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:var(--card);border-top:1px solid var(--bd);padding-bottom:env(safe-area-inset-bottom)}
+nav button{background:none;color:var(--mut);border-radius:0;font-size:12px;padding:12px 2px}nav button.on{color:var(--ac)}
+.tab{display:none}.tab.on{display:block}
+.bar{height:10px;border-radius:6px;background:var(--bd);overflow:hidden;margin:3px 0 8px}.bar i{display:block;height:100%}
+.g{color:var(--g)}.y{color:var(--y)}.r{color:var(--r)}.bg{background:var(--g)}.by{background:var(--y)}.br{background:var(--r)}
+table{width:100%;border-collapse:collapse;font-size:13px}th,td{padding:6px 4px;text-align:center;border-bottom:1px solid var(--bd)}td:nth-child(2),th:nth-child(2){text-align:left}
+.sc{overflow-x:auto}.chip{display:inline-block;padding:6px 10px;border:1px solid var(--bd);border-radius:20px;margin:3px;font-size:13px;cursor:pointer}
+td input{padding:4px;width:62px;text-align:center}
+</style></head><body>
+<header><h1>⚽ Análise FC</h1><input id="q" placeholder="Pesquisar campeonato ou time..." oninput="search(this.value)"><div id="sr"></div></header>
+<main>
+<section class="tab on" id="t-an">
+ <div class="card"><div class="row"><input id="h" placeholder="Time da casa"><input id="a" placeholder="Time visitante"></div>
+ <button style="margin-top:8px" onclick="analyze()">Analisar confronto</button></div>
+ <div id="out"></div>
+</section>
+<section class="tab" id="t-ch">
+ <select id="lg" onchange="loadLeague()"></select><div id="lgo"></div>
+</section>
+<section class="tab" id="t-sim">
+ <div id="simo"></div>
+</section>
+<section class="tab" id="t-cf">
+ <div class="card"><h3>Chaves de API</h3><p class="mut">Ficam salvas só neste aparelho (localStorage). Nunca coloque chaves dentro do código de um site público.</p>
+ <label class="mut">football-data.org</label><input id="k1"><label class="mut">Gemini</label><input id="k2"><label class="mut">The Odds API</label><input id="k3">
+ <button style="margin-top:8px" onclick="saveKeys()">Salvar</button></div>
+ <p class="mut">Análises estatísticas são estimativas, sem garantia de resultado. O simulador usa dinheiro fictício, só entretenimento.</p>
+</section>
+</main>
+<nav><button class="on" onclick="go('an',this)">📊<br>Analisar</button><button onclick="go('ch',this)">🏆<br>Campeonatos</button><button onclick="go('sim',this)">🎮<br>Simulador</button><button onclick="go('cf',this)">⚙️<br>Config</button></nav>
+<script>
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const st={get(k,d){try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}catch(e){return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}};
+const LG={PL:'Premier League',PD:'La Liga',SA:'Serie A',BL1:'Bundesliga',FL1:'Ligue 1',BSA:'Brasileirão Série A',CL:'Champions League'};
+let K=st.get('keys',{}),teams=st.get('teams',{}),last=null;
+function go(t,b){document.querySelectorAll('.tab').forEach(e=>e.classList.remove('on'));$('t-'+t).classList.add('on');document.querySelectorAll('nav button').forEach(e=>e.classList.remove('on'));if(b)b.classList.add('on');else document.querySelector('nav button').classList.add('on');if(t==='sim')renderSim();scrollTo(0,0)}
+function saveKeys(){K={fd:$('k1').value.trim(),gem:$('k2').value.trim(),odds:$('k3').value.trim()};st.set('keys',K);alert('Salvo.')}
+$('k1').value=K.fd||'';$('k2').value=K.gem||'';$('k3').value=K.odds||'';
+async function fd(p){if(!K.fd)throw new Error('Cadastre o token da football-data.org na aba Config.');
+ const r=await fetch('https://api.football-data.org/v4'+p,{headers:{'X-Auth-Token':K.fd}});
+ if(!r.ok)throw new Error('football-data: erro '+r.status+' (limite gratuito: 10 req/min)');return r.json()}
+const cls=p=>p>=60?'g':p>=40?'y':'r',bgc=p=>p>=60?'bg':p>=40?'by':'br';
+const bar=(l,p)=>`<div>${l} <b class="${cls(p)}">${p.toFixed(0)}%</b> <span class="mut">(odd justa ${(100/Math.max(p,.1)).toFixed(2)})</span></div><div class="bar"><i class="${bgc(p)}" style="width:${p}%"></i></div>`;
+// ---- Campeonatos
+$('lg').innerHTML='<option value="">Escolha um campeonato</option>'+Object.entries(LG).map(([k,v])=>`<option value="${k}">${v}</option>`).join('');
+async function loadLeague(c){c=c||$('lg').value;if(!c)return;$('lg').value=c;const o=$('lgo');o.innerHTML='<p class="mut">Carregando...</p>';
+ try{const s=await fd(`/competitions/${c}/standings`);const T=s.standings.find(x=>x.type==='TOTAL').table;
+ teams[c]=T.map(t=>({id:t.team.id,n:t.team.name,c}));st.set('teams',teams);
+ const m=await fd(`/competitions/${c}/matches?status=FINISHED`);let H=0,D=0,A=0,G=0,N=0;
+ m.matches.forEach(x=>{const h=x.score.fullTime.home,a=x.score.fullTime.away;if(h==null)return;N++;G+=h+a;h>a?H++:h<a?A++:D++});
+ const d=new Date(),f=x=>x.toISOString().slice(0,10),d2=new Date(Date.now()+864e5);
+ const nx=await fd(`/competitions/${c}/matches?dateFrom=${f(d)}&dateTo=${f(new Date(Date.now()+2*864e5))}`);
+ o.innerHTML=`<div class="card"><b>${LG[c]}</b> · Rodada ${s.season.currentMatchday||'-'}<div class="mut">Média de gols: <b>${N?(G/N).toFixed(2):'-'}</b> por jogo</div>
+ ${bar('Vitória casa',N?H/N*100:0)}${bar('Empate',N?D/N*100:0)}${bar('Vitória fora',N?A/N*100:0)}</div>
+ <div class="card"><h3>Próximos jogos</h3>${nx.matches.slice(0,12).map(x=>`<div class="row" style="margin:6px 0"><div>${esc(x.homeTeam.name)} x ${esc(x.awayTeam.name)}<div class="mut">${new Date(x.utcDate).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})}</div></div><button class="sm" style="flex:0 0 auto" onclick="pick('${esc(x.homeTeam.name).replace(/'/g,"")}','${esc(x.awayTeam.name).replace(/'/g,"")}')">Analisar</button></div>`).join('')||'<p class="mut">Sem jogos nos próximos dias.</p>'}</div>
+ <div class="card sc"><table><tr><th>#</th><th>Time</th><th>J</th><th>V</th><th>E</th><th>D</th><th>GP</th><th>GC</th><th>Pts</th></tr>
+ ${s.standings.find(x=>x.type==='TOTAL').table.map(t=>`<tr><td>${t.position}</td><td>${esc(t.team.shortName||t.team.name)}</td><td>${t.playedGames}</td><td>${t.won}</td><td>${t.draw}</td><td>${t.lost}</td><td>${t.goalsFor}</td><td>${t.goalsAgainst}</td><td><b>${t.points}</b></td></tr>`).join('')}</table></div>`;
+ }catch(e){o.innerHTML=`<p class="r">${esc(e.message)}</p>`}}
+function pick(h,a){$('h').value=h;$('a').value=a;go('an');analyze()}
+function search(v){v=v.trim().toLowerCase();const r=$('sr');if(v.length<2){r.innerHTML='';return}
+ let h='';Object.entries(LG).forEach(([k,n])=>{if(n.toLowerCase().includes(v))h+=`<span class="chip" onclick="go('ch');loadLeague('${k}');$('q').value='';search('')">🏆 ${n}</span>`});
+ Object.values(teams).flat().filter(t=>t.n.toLowerCase().includes(v)).slice(0,8).forEach(t=>h+=`<span class="chip" onclick="teamDiag(${t.id},'${esc(t.n).replace(/'/g,"")}')">👕 ${esc(t.n)}</span>`);
+ if('over 2.5 gols btts ambas marcam cantos cartões'.includes(v))h+=`<span class="chip" onclick="go('an')">📈 Mercados: use a aba Analisar</span>`;
+ r.innerHTML=h||'<span class="mut">Nada encontrado (abra Campeonatos para carregar times).</span>'}
+// ---- Estatísticas
+async function find(n){n=n.trim().toLowerCase();let t=Object.values(teams).flat().find(x=>x.n.toLowerCase().includes(n));if(t)return t;
+ for(const c of Object.keys(LG)){if(teams[c])continue;try{const s=await fd(`/competitions/${c}/teams`);teams[c]=s.teams.map(x=>({id:x.id,n:x.name,c}));st.set('teams',teams);t=teams[c].find(x=>x.n.toLowerCase().includes(n));if(t)return t}catch(e){throw e}}return null}
+async function form(t){const m=(await fd(`/teams/${t.id}/matches?status=FINISHED&limit=10`)).matches;let gf=0,ga=0,o25=0,bt=0,ht=0,w=0,d=0,l=0,n=0,seq=[];
+ m.forEach(x=>{const home=x.homeTeam.id===t.id,s=x.score.fullTime,hh=x.score.halfTime;if(s.home==null)return;n++;const f=home?s.home:s.away,a=home?s.away:s.home;gf+=f;ga+=a;if(f+a>2)o25++;if(f>0&&a>0)bt++;if(hh&&hh.home+hh.away>0)ht++;f>a?(w++,seq.push('V')):f<a?(l++,seq.push('D')):(d++,seq.push('E'))});
+ n=n||1;return{t,n,gf:gf/n,ga:ga/n,o25:o25/n*100,bt:bt/n*100,ht:ht/n*100,w,d,l,seq:seq.slice(-5).join(' ')}}
+const pois=(l,k)=>{let p=Math.exp(-l);for(let i=1;i<=k;i++)p*=l/i;return p};
+function model(H,A){const lh=Math.max(.3,(H.gf+A.ga)/2*1.1),la=Math.max(.3,(A.gf+H.ga)/2*.95);let w=0,d=0,l=0,sc=[],u25=0,bt=0;
+ for(let i=0;i<=7;i++)for(let j=0;j<=7;j++){const p=pois(lh,i)*pois(la,j);i>j?w+=p:i<j?l+=p:d+=p;sc.push([i+'-'+j,p]);if(i+j<3)u25+=p;if(i&&j)bt+=p}
+ sc.sort((a,b)=>b[1]-a[1]);const T=w+d+l;w/=T;d/=T;l/=T;
+ return{lh,la,m:{'Vitória casa (1)':w*100,'Empate (X)':d*100,'Vitória visitante (2)':l*100,'Dupla chance 1X':(w+d)*100,'Dupla chance X2':(d+l)*100,'Dupla chance 12':(w+l)*100,'Mais de 2.5 gols':(1-u25/T)*100,'Menos de 2.5 gols':u25/T*100,'Ambas marcam: Sim':bt/T*100,'+0.5 gols no 1º tempo':(H.ht+A.ht)/2},sc:sc.slice(0,5)}}
+async function analyze(){const o=$('out');const hn=$('h').value,an=$('a').value;if(!hn||!an){o.innerHTML='<p class="r">Digite os dois times.</p>';return}
+ o.innerHTML='<p class="mut">Analisando...</p>';
+ try{const th=await find(hn),ta=await find(an);if(!th||!ta){o.innerHTML='<p class="r">Time não encontrado nas ligas disponíveis.</p>';return}
+ const H=await form(th),A=await form(ta),M=model(H,A);last={H,A,M};
+ const top=Object.entries(M.m).filter(([k])=>!k.includes('Dupla')).sort((a,b)=>b[1]-a[1]).slice(0,3);
+ o.innerHTML=`<div class="card"><h3>${esc(th.n)} x ${esc(ta.n)}</h3><div class="mut">Gols esperados: ${M.lh.toFixed(2)} x ${M.la.toFixed(2)} · base: últimos ${H.n} jogos de cada</div>
+ <p><b>Resumo:</b> eventos mais prováveis: ${top.map(([k,v])=>`${k} (<span class="${cls(v)}">${v.toFixed(0)}%</span>)`).join(', ')}. Placar mais provável: <b>${M.sc[0][0]}</b>.</p></div>
+ <div class="card"><h3>Forma recente</h3><div class="row"><div><b>${esc(th.n)}</b><br>${H.seq}<br><span class="mut">${H.w}V ${H.d}E ${H.l}D · ${H.gf.toFixed(1)} gols/jogo</span></div><div><b>${esc(ta.n)}</b><br>${A.seq}<br><span class="mut">${A.w}V ${A.d}E ${A.l}D · ${A.gf.toFixed(1)} gols/jogo</span></div></div></div>
+ <div class="card"><h3>Probabilidades e EV+</h3><p class="mut">Digite a odd da casa de apostas para ver o EV (verde = valor positivo).</p>
+ <table><tr><th></th><th>Mercado</th><th>Prob.</th><th>Odd justa</th><th>Odd casa</th><th>EV</th></tr>${Object.entries(M.m).map(([k,v],i)=>`<tr><td>${v>=60?'🟢':v>=40?'🟡':'🔴'}</td><td>${k}</td><td class="${cls(v)}">${v.toFixed(0)}%</td><td>${(100/v).toFixed(2)}</td><td><input type="number" step="0.01" inputmode="decimal" oninput="ev(this,${v})"></td><td class="evc"></td></tr>`).join('')}</table></div>
+ <div class="card"><h3>Placares prováveis</h3>${M.sc.map(([s,p])=>`<div>${s} <b>${(p*100).toFixed(1)}%</b></div><div class="bar"><i class="by" style="width:${Math.min(100,p*500)}%"></i></div>`).join('')}</div>
+ <div class="card"><h3>Mercados de gols (histórico)</h3>${bar('+2.5 gols (média das equipes)',(H.o25+A.o25)/2)}${bar('Ambas marcam (média das equipes)',(H.bt+A.bt)/2)}${bar('+0.5 gol no 1º tempo',(H.ht+A.ht)/2)}</div>
+ <div class="card"><h3>Cantos, cartões, juiz e motivação</h3><p class="mut">A API gratuita não traz cantos/cartões. Use a IA (Gemini) para uma estimativa narrativa, com juiz e contexto informados por você.</p><input id="ref" placeholder="Juiz da partida (opcional)"><button style="margin-top:8px" onclick="ai()">Gerar análise com IA</button><div id="ai"></div></div>
+ <button class="s" onclick="toSim()">➕ Levar para o simulador</button>`;
+ }catch(e){o.innerHTML=`<p class="r">${esc(e.message)}</p>`}}
+function ev(i,p){const v=parseFloat(i.value),c=i.closest('tr').querySelector('.evc');if(!v){c.textContent='';return}const e=(p/100*v-1)*100;c.innerHTML=`<b class="${e>0?'g':'r'}">${e>0?'+':''}${e.toFixed(1)}%</b>`}
+async function ai(){if(!K.gem){$('ai').innerHTML='<p class="r">Cadastre a chave Gemini na aba Config.</p>';return}
+ $('ai').innerHTML='<p class="mut">Gerando...</p>';const{H,A,M}=last;
+ const pr=`Analista de futebol. Jogo: ${H.t.n} x ${A.t.n}. Juiz: ${$('ref').value||'não informado'}. Gols/jogo: ${H.gf.toFixed(1)} e ${A.gf.toFixed(1)}; sofridos ${H.ga.toFixed(1)} e ${A.ga.toFixed(1)}. Probabilidades: ${JSON.stringify(Object.fromEntries(Object.entries(M.m).map(([k,v])=>[k,Math.round(v)])))}. Em português, curto: estimativa de cantos e cartões (com ressalva de que são estimativas), motivação, desfalques conhecidos (diga se não tiver certeza) e 1 aviso de risco.`;
+ try{const r=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${encodeURIComponent(K.gem)}`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({contents:[{parts:[{text:pr}]}]})});
+ const j=await r.json();$('ai').innerHTML=`<p style="white-space:pre-wrap">${esc(j.candidates?.[0]?.content?.parts?.[0]?.text||j.error?.message||'Sem resposta')}</p>`}catch(e){$('ai').innerHTML='<p class="r">Falha na IA.</p>'}}
+async function teamDiag(id,n){$('q').value='';$('sr').innerHTML='';go('an');$('out').innerHTML='<p class="mut">Carregando...</p>';
+ try{const F=await form({id,n});$('out').innerHTML=`<div class="card"><h3>${esc(n)}</h3><p class="mut">Últimos ${F.n} jogos: ${F.seq}</p>${bar('Vitórias',F.w/F.n*100)}${bar('+2.5 gols',F.o25)}${bar('Ambas marcam',F.bt)}${bar('+0.5 gol no 1º tempo',F.ht)}<div class="mut">Marca ${F.gf.toFixed(2)} · sofre ${F.ga.toFixed(2)} por jogo</div></div>`}catch(e){$('out').innerHTML=`<p class="r">${esc(e.message)}</p>`}}
+// ---- Simulador (fictício)
+let P=st.get('players',[{n:'Você',start:1000,bank:1000,pts:0,bets:[]}]),cu=st.get('cur',0);
+const save=()=>{st.set('players',P);st.set('cur',cu)};
+const grade=p=>p>=1000?'💎 Diamante':p>=600?'🏅 Platina':p>=300?'🥇 Ouro':p>=100?'🥈 Prata':'🥉 Bronze';
+const roi=p=>{const s=p.bets.filter(b=>b.r).reduce((a,b)=>a+b.stake,0),l=p.bets.filter(b=>b.r).reduce((a,b)=>a+(b.r==='W'?b.stake*(b.odd-1):b.r==='L'?-b.stake:0),0);return s?l/s*100:0};
+function toSim(){go('sim');renderSim();$('bd').value=`${last.H.t.n} x ${last.A.t.n} - `}
+function renderSim(){const p=P[cu];const rank=[...P].map((x,i)=>({x,i})).sort((a,b)=>b.x.pts-a.x.pts);
+ $('simo').innerHTML=`<div class="card"><b>🎮 Simulador fictício</b> <span class="mut">(dinheiro de mentira, só diversão)</span>
+ <select onchange="cu=+this.value;save();renderSim()">${P.map((x,i)=>`<option value="${i}" ${i===cu?'selected':''}>${esc(x.n)}</option>`).join('')}</select>
+ <h3>${esc(p.n)} · ${grade(p.pts)} · ${p.pts} pts</h3>
+ <div class="row"><div>Banca<br><b>R$ ${p.bank.toFixed(2)}</b></div><div>Variação<br><b class="${p.bank>=p.start?'g':'r'}">${((p.bank/p.start-1)*100).toFixed(1)}%</b></div><div>ROI<br><b>${roi(p).toFixed(1)}%</b></div></div>
+ <div class="row" style="margin-top:8px"><input id="nb" type="number" placeholder="Editar banca"><button class="sm" onclick="setBank()">Definir</button></div></div>
+ <div class="card"><h3>Nova aposta</h3><input id="bd" placeholder="Jogo e mercado"><div class="row" style="margin-top:6px"><input id="bo" type="number" step="0.01" placeholder="Odd"><input id="bs" type="number" placeholder="Valor"></div><button style="margin-top:8px" onclick="addBet()">Apostar</button></div>
+ <div class="card"><h3>Apostas</h3>${p.bets.slice().reverse().map((b,i)=>{const ix=p.bets.length-1-i;return `<div style="margin:8px 0">${esc(b.d)} · odd ${b.odd} · R$${b.stake}<br>${b.r?`<b class="${b.r==='W'?'g':b.r==='L'?'r':'y'}">${{W:'Ganhou',L:'Perdeu',V:'Devolvida'}[b.r]}</b>`:`<span class="row"><button class="sm" onclick="res(${ix},'W')">Ganhou</button><button class="sm s" onclick="res(${ix},'L')">Perdeu</button><button class="sm s" onclick="res(${ix},'V')">Devolvida</button></span>`}</div>`}).join('')||'<p class="mut">Nenhuma aposta.</p>'}</div>
+ <div class="card"><h3>🏆 Ranking</h3>${rank.map((r,k)=>`<div class="row" style="margin:5px 0"><div>${k+1}º ${esc(r.x.n)}</div><div class="mut">${grade(r.x.pts)}</div><div style="text-align:right"><b>${r.x.pts}</b> pts</div></div>`).join('')}
+ <div class="row" style="margin-top:8px"><input id="fn" placeholder="Nome do amigo"><button class="sm" onclick="addF()">Cadastrar</button></div></div>
+ <p class="mut">Pontos por vitória = odd × 10 (odds altas valem mais). Derrota −3. Devolvida 0.</p>
+ <button class="s" onclick="if(confirm('Reiniciar banca, apostas e pontos de '+P[cu].n+'?')){P[cu]={n:P[cu].n,start:1000,bank:1000,pts:0,bets:[]};save();renderSim()}">🔄 Resetar este jogador</button>`}
+function setBank(){const v=parseFloat($('nb').value);if(!(v>0))return;P[cu].bank=v;P[cu].start=v;save();renderSim()}
+function addBet(){const p=P[cu],o=parseFloat($('bo').value),s=parseFloat($('bs').value),d=$('bd').value||'Aposta';if(!(o>1)||!(s>0)||s>p.bank)return alert('Confira odd e valor (não pode passar da banca).');p.bank-=s;p.bets.push({d,odd:o,stake:s,r:null});save();renderSim()}
+function res(i,r){const p=P[cu],b=p.bets[i];b.r=r;if(r==='W'){p.bank+=b.stake*b.odd;p.pts+=Math.round(b.odd*10)}else if(r==='V')p.bank+=b.stake;else p.pts=Math.max(0,p.pts-3);save();renderSim()}
+function addF(){const n=$('fn').value.trim();if(!n)return;P.push({n,start:1000,bank:1000,pts:0,bets:[]});save();renderSim()}
+</script></body></html>
